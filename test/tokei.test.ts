@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetClientCache } from "../src/client.js";
+import {
+  type IndicatorSummary,
+  parseIndicatorBaseYear,
+  rankIndicators,
+  resetClientCache,
+} from "../src/client.js";
 import { createApp } from "../src/index.js";
 import { MCP_SKILLS_EXTENSION, MCP_TOOLS } from "../src/mcp.js";
 import { filterPresetsByCategory, PRESETS, resolveIndicator } from "../src/presets.js";
@@ -738,5 +743,275 @@ describe("REST API & MCP server (offline mocked upstream)", () => {
       })
     ).json()) as { result: { content: Array<{ text: string }> } };
     expect(presetsCall.result.content[0]?.text).toContain("min_wage");
+  });
+});
+
+describe("indicator search ranking", () => {
+  const makeIndicator = (
+    overrides: Partial<IndicatorSummary> & Pick<IndicatorSummary, "code" | "name">,
+  ): IndicatorSummary => ({
+    unit: "",
+    statName: "",
+    cycles: ["1"],
+    regionalRanks: ["2"],
+    toDate: "9999",
+    ...overrides,
+  });
+
+  it("parses 4-digit base years including full-width digits", () => {
+    expect(parseIndicatorBaseYear("国内総生産（支出側）（名目）2020年基準")).toBe(2020);
+    expect(parseIndicatorBaseYear("消費者物価指数（総合）2025年基準")).toBe(2025);
+    expect(parseIndicatorBaseYear("消費者物価指数（総合）２０１５年基準")).toBe(2015);
+    expect(parseIndicatorBaseYear("地域別最低賃金")).toBeNull();
+  });
+
+  it("ranks 2020年基準 GDP series above 2015年基準 and 2005年基準 when searching 国内総生産", () => {
+    const candidates: IndicatorSummary[] = [
+      makeIndicator({
+        code: "0705010201000010000",
+        name: "国内総生産（支出側）（名目）2005年基準",
+        statName: "国民経済計算",
+        toDate: "20161Q00",
+      }),
+      makeIndicator({
+        code: "0705010401000010000",
+        name: "国内総生産（支出側）（名目）2015年基準",
+        statName: "国民経済計算",
+        toDate: "20253Q00",
+      }),
+      makeIndicator({
+        code: "0705010001010010000",
+        name: "国内総生産（支出側）（名目）（米ドル表示）",
+        statName: "国民経済計算",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0705010501000040000",
+        name: "（前期比）国内総生産（支出側）（名目）2020年基準",
+        statName: "国民経済計算",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0705020501000040000",
+        name: "（前期比）国内総生産（支出側）（実質）2020年基準",
+        statName: "国民経済計算",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0705010501000010000",
+        name: "国内総生産（支出側）（名目）2020年基準",
+        statName: "国民経済計算",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0705020501000010000",
+        name: "国内総生産（支出側）（実質）2020年基準",
+        statName: "国民経済計算",
+        toDate: "9999",
+      }),
+    ];
+
+    const ranked = rankIndicators(candidates, "国内総生産", 10);
+    const codes = ranked.items.map((i) => i.code);
+
+    // Flagship 2020 presets come first, followed by other 2020 series, then no-base-year, then 2015, then 2005
+    expect(codes.slice(0, 3)).toEqual([
+      "0705010501000010000",
+      "0705020501000010000",
+      "0705020501000040000",
+    ]);
+    expect(codes.indexOf("0705010501000040000")).toBeLessThan(codes.indexOf("0705010001010010000"));
+    expect(codes.indexOf("0705010001010010000")).toBeLessThan(codes.indexOf("0705010401000010000"));
+    expect(codes.indexOf("0705010401000010000")).toBeLessThan(codes.indexOf("0705010201000010000"));
+  });
+
+  it("ranks 2025年基準 and 2020年基準 CPI series above 2015年基準, 2010年基準, and 2000年基準", () => {
+    const candidates: IndicatorSummary[] = [
+      makeIndicator({
+        code: "0703010101010090000",
+        name: "消費者物価指数（総合）2000年基準",
+        statName: "消費者物価指数",
+        toDate: "2006CY00",
+      }),
+      makeIndicator({
+        // Intentionally open-ended toDate=9999 like upstream OECD-linked 2010 CPI
+        code: "0703010301010090000",
+        name: "消費者物価指数（総合）2010年基準",
+        statName: "消費者物価指数",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0703010401010090000",
+        name: "消費者物価指数（総合）2015年基準",
+        statName: "消費者物価指数",
+        toDate: "2021CY00",
+      }),
+      makeIndicator({
+        code: "0703010501010030000",
+        name: "（前年同月比）消費者物価指数（総合）2020年基準",
+        statName: "消費者物価指数",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0703010501010090000",
+        name: "消費者物価指数（総合）2020年基準",
+        statName: "消費者物価指数",
+        toDate: "9999",
+      }),
+      makeIndicator({
+        code: "0703010601010090000",
+        name: "消費者物価指数（総合）2025年基準",
+        statName: "消費者物価指数",
+        toDate: "9999",
+      }),
+    ];
+
+    const ranked = rankIndicators(candidates, "消費者物価指数", 10);
+    const codes = ranked.items.map((i) => i.code);
+
+    // All 2025/2020 series must rank ahead of 2015, 2010, and 2000
+    const modernMaxIdx = Math.max(
+      codes.indexOf("0703010601010090000"),
+      codes.indexOf("0703010501010090000"),
+      codes.indexOf("0703010501010030000"),
+    );
+    const legacyMinIdx = Math.min(
+      codes.indexOf("0703010401010090000"),
+      codes.indexOf("0703010301010090000"),
+      codes.indexOf("0703010101010090000"),
+    );
+    expect(modernMaxIdx).toBeLessThan(legacyMinIdx);
+    expect(codes.indexOf("0703010401010090000")).toBeLessThan(codes.indexOf("0703010101010090000"));
+  });
+
+  it("orders non-preset base years strictly when match quality is equal: 2025 > 2020 > no-base-year > 2015 > 2010 > 2005 > 2000 > older", () => {
+    const candidates: IndicatorSummary[] = [
+      makeIndicator({ code: "9900000000000000001", name: "鉱工業生産指数 1995年基準" }),
+      makeIndicator({ code: "9900000000000000002", name: "鉱工業生産指数 2000年基準" }),
+      makeIndicator({ code: "9900000000000000003", name: "鉱工業生産指数 2005年基準" }),
+      makeIndicator({ code: "9900000000000000004", name: "鉱工業生産指数 2010年基準" }),
+      makeIndicator({ code: "9900000000000000005", name: "鉱工業生産指数 2015年基準" }),
+      makeIndicator({ code: "9900000000000000006", name: "鉱工業生産指数（原指数）" }),
+      makeIndicator({ code: "9900000000000000007", name: "鉱工業生産指数 2020年基準" }),
+      makeIndicator({ code: "9900000000000000008", name: "鉱工業生産指数 2025年基準" }),
+    ];
+
+    const ranked = rankIndicators(candidates, "鉱工業生産指数", 10);
+    expect(ranked.items.map((i) => i.name)).toEqual([
+      "鉱工業生産指数 2025年基準",
+      "鉱工業生産指数 2020年基準",
+      "鉱工業生産指数（原指数）",
+      "鉱工業生産指数 2015年基準",
+      "鉱工業生産指数 2010年基準",
+      "鉱工業生産指数 2005年基準",
+      "鉱工業生産指数 2000年基準",
+      "鉱工業生産指数 1995年基準",
+    ]);
+  });
+
+  it("applies modern base-year ranking identically across REST /v1/indicators and MCP search_indicators", async () => {
+    resetClientCache();
+    const fetchMock: typeof fetch = async () =>
+      jsonResponse({
+        GET_META_INDICATOR_INF: {
+          RESULT: { status: "0" },
+          METADATA_INF: {
+            CLASS_INF: {
+              CLASS_OBJ: [
+                {
+                  "@code": "0705010201000010000",
+                  "@name": "国内総生産（支出側）（名目）2005年基準",
+                  CLASS: { "@unit": "10億円", "@statName": "国民経済計算", "@toDate": "20161Q00" },
+                },
+                {
+                  "@code": "0705010401000010000",
+                  "@name": "国内総生産（支出側）（名目）2015年基準",
+                  CLASS: { "@unit": "10億円", "@statName": "国民経済計算", "@toDate": "20253Q00" },
+                },
+                {
+                  "@code": "0705010501000010000",
+                  "@name": "国内総生産（支出側）（名目）2020年基準",
+                  CLASS: { "@unit": "10億円", "@statName": "国民経済計算", "@toDate": "99994Q00" },
+                },
+              ],
+            },
+          },
+        },
+      });
+    const app = createApp({ fetchImpl: fetchMock, useCache: false });
+
+    const restRes = await app.request("/v1/indicators?q=国内総生産&limit=3");
+    expect(restRes.status).toBe(200);
+    const restJson = (await restRes.json()) as { indicators: Array<{ code: string }> };
+    expect(restJson.indicators.map((i) => i.code)).toEqual([
+      "0705010501000010000",
+      "0705010401000010000",
+      "0705010201000010000",
+    ]);
+
+    const mcpRes = await app.request("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 99,
+        method: "tools/call",
+        params: { name: "search_indicators", arguments: { query: "国内総生産", limit: 3 } },
+      }),
+    });
+    expect(mcpRes.status).toBe(200);
+    const mcpJson = (await mcpRes.json()) as { result: { content: Array<{ text: string }> } };
+    const text = mcpJson.result.content[0]?.text ?? "";
+    const idx2020 = text.indexOf("0705010501000010000");
+    const idx2015 = text.indexOf("0705010401000010000");
+    const idx2005 = text.indexOf("0705010201000010000");
+    expect(idx2020).toBeGreaterThan(-1);
+    expect(idx2020).toBeLessThan(idx2015);
+    expect(idx2015).toBeLessThan(idx2005);
+  });
+
+  it("prioritizes curated preset indicators when equally relevant", () => {
+    const candidates: IndicatorSummary[] = [
+      // Lexicographically earlier non-preset code with identical name/base year
+      makeIndicator({
+        code: "0100000000000000001",
+        name: "国内総生産（支出側）（実質）2020年基準",
+        statName: "国民経済計算",
+      }),
+      // Curated preset code (gdp_real)
+      makeIndicator({
+        code: "0705020501000010000",
+        name: "国内総生産（支出側）（実質）2020年基準",
+        statName: "国民経済計算",
+      }),
+    ];
+
+    const ranked = rankIndicators(candidates, "国内総生産", 5);
+    expect(ranked.items[0]?.code).toBe("0705020501000010000");
+    expect(ranked.items[1]?.code).toBe("0100000000000000001");
+  });
+
+  it("demotes discontinued/reference series and tie-breaks by shorter name then code", () => {
+    const candidates: IndicatorSummary[] = [
+      makeIndicator({ code: "9900000000000000001", name: "有効求人倍率（廃止）" }),
+      makeIndicator({ code: "9900000000000000002", name: "有効求人倍率（更新停止）" }),
+      makeIndicator({ code: "9900000000000000003", name: "有効求人倍率（参考）" }),
+      makeIndicator({ code: "9900000000000000005", name: "有効求人倍率（季節調整済・詳細区分）" }),
+      makeIndicator({ code: "9900000000000000004", name: "有効求人倍率（季節調整済）" }),
+      makeIndicator({ code: "9900000000000000006", name: "有効求人倍率（原数値・全国）" }),
+    ];
+
+    const ranked = rankIndicators(candidates, "有効求人倍率", 10);
+    expect(ranked.items.slice(0, 3).map((i) => i.code)).toEqual([
+      "9900000000000000004", // shortest active regular name
+      "9900000000000000006", // next shortest
+      "9900000000000000005", // longest active regular name
+    ]);
+    // Discontinued/reference markers are all pushed to the bottom
+    expect(ranked.items.slice(3).map((i) => i.code)).toEqual([
+      "9900000000000000001",
+      "9900000000000000003",
+      "9900000000000000002",
+    ]);
   });
 });

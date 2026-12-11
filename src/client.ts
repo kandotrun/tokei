@@ -1,4 +1,4 @@
-import { type PresetInfo, resolveIndicator } from "./presets.js";
+import { PRESETS, type PresetInfo, resolveIndicator } from "./presets.js";
 import { getRegionName, NATIONAL_REGION, type RegionInfo } from "./regions.js";
 import { formatTimeCode, timeSortKey } from "./time.js";
 
@@ -801,76 +801,157 @@ export async function fetchAllIndicators(
   return compact;
 }
 
+const PRESET_CODES = new Set(PRESETS.map((p) => p.code));
+const DISCONTINUED_MARKER_RE = /(?:廃止|更新停止|参考|旧基準)/;
+
+export function parseIndicatorBaseYear(name: string): number | null {
+  const match = name.normalize("NFKC").match(/(\d{4})年基準/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  return Number.isFinite(year) && year >= 1900 && year <= 2100 ? year : null;
+}
+
+function scoreBaseYear(baseYear: number | null): number {
+  if (baseYear === null) return 0;
+  if (baseYear >= 2020) {
+    // 2020 -> +25, 2025 -> +40, newer -> up to +70
+    return Math.min(70, 25 + (baseYear - 2020) * 3);
+  }
+  if (baseYear > 2015) {
+    // 2019 -> -15 .. 2016 -> -30 (below non-base-year 0, above <=2015)
+    return -15 - (2019 - baseYear) * 5;
+  }
+  // Obsolete base years (<= 2015): strongly penalized relative to >= 2020 and no-base-year
+  // 2015 -> -45, 2011 -> -61, 2010 -> -65, 2005 -> -85, 2000 -> -105, older -> down to -145
+  return Math.max(-145, -45 - (2015 - baseYear) * 4);
+}
+
+export function scoreIndicator(
+  item: IndicatorSummary,
+  normalizedQuery: string,
+  terms: readonly string[],
+): number | null {
+  const nameNorm = item.name.normalize("NFKC");
+  const nameLower = nameNorm.toLowerCase();
+  const statNorm = item.statName.normalize("NFKC");
+  const haystack = `${nameNorm} ${statNorm} ${item.code} ${item.unit}`.toLowerCase();
+
+  let score = 0;
+  let allMatchedInName = terms.length > 0;
+
+  for (const term of terms) {
+    let bestTermScore = 0;
+    let termInName = false;
+
+    if (haystack.includes(term)) {
+      if (nameLower === term) {
+        bestTermScore = 100;
+        termInName = true;
+      } else if (nameLower.startsWith(term)) {
+        bestTermScore = 40;
+        termInName = true;
+      } else if (nameLower.includes(term)) {
+        bestTermScore = 20;
+        termInName = true;
+      } else {
+        bestTermScore = 8;
+      }
+    } else {
+      const expansions = EN_TO_JP_HINTS[term];
+      if (expansions) {
+        for (const jp of expansions) {
+          if (nameLower === jp) {
+            bestTermScore = Math.max(bestTermScore, 80);
+            termInName = true;
+          } else if (nameLower.startsWith(jp)) {
+            bestTermScore = Math.max(bestTermScore, 32);
+            termInName = true;
+          } else if (nameLower.includes(jp)) {
+            bestTermScore = Math.max(bestTermScore, 18);
+            termInName = true;
+          } else if (haystack.includes(jp)) {
+            bestTermScore = Math.max(bestTermScore, 6);
+          }
+        }
+      }
+    }
+
+    if (bestTermScore === 0) return null;
+    if (!termInName) allMatchedInName = false;
+    score += bestTermScore;
+  }
+
+  // Multi-token match quality bonuses
+  if (terms.length > 1) {
+    if (nameLower === normalizedQuery) score += 60;
+    else if (nameLower.startsWith(normalizedQuery)) score += 20;
+    else if (nameLower.includes(normalizedQuery)) score += 10;
+    if (allMatchedInName) score += 10;
+  }
+
+  // Curated flagship preset boost
+  if (PRESET_CODES.has(item.code)) score += 22;
+
+  // Base-year recency preference (2025 > 2020 > no-base-year > 2015 > 2010 > 2005 > 2000 > older)
+  score += scoreBaseYear(parseIndicatorBaseYear(nameNorm));
+
+  // Prefer currently active indicators (toDate === "9999") and prefecture-level coverage
+  if (item.toDate === "9999") score += 15;
+  if (item.regionalRanks.includes("3")) score += 4;
+
+  // Demote discontinued or reference series
+  if (DISCONTINUED_MARKER_RE.test(nameNorm) || DISCONTINUED_MARKER_RE.test(statNorm)) {
+    score -= 60;
+  }
+
+  return score;
+}
+
+export function rankIndicators(
+  indicators: readonly IndicatorSummary[],
+  query: string,
+  limit = 15,
+): { totalMatches: number; items: IndicatorSummary[] } {
+  const normalizedQuery = query.normalize("NFKC").trim().toLowerCase();
+  const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const terms = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
+
+  const scored: Array<{ item: IndicatorSummary; score: number; nameLength: number }> = [];
+
+  for (const item of indicators) {
+    const score = scoreIndicator(item, normalizedQuery, terms);
+    if (score === null) continue;
+    scored.push({
+      item,
+      score,
+      nameLength: item.name.normalize("NFKC").trim().length,
+    });
+  }
+
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.nameLength - b.nameLength ||
+      a.item.code.localeCompare(b.item.code),
+  );
+
+  return {
+    totalMatches: scored.length,
+    items: scored.slice(0, safeLimit).map((s) => s.item),
+  };
+}
+
 export async function searchIndicators(
   query: string,
   limit = 15,
   options?: ClientOptions,
 ): Promise<{ totalMatches: number; totalIndicators: number; items: IndicatorSummary[] }> {
-  const normalizedQuery = query.normalize("NFKC").trim().toLowerCase();
-  const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
   const all = await fetchAllIndicators(options);
-
-  if (!normalizedQuery) {
-    return {
-      totalMatches: all.length,
-      totalIndicators: all.length,
-      items: all.slice(0, safeLimit),
-    };
-  }
-
-  const terms = normalizedQuery.split(/\s+/).filter(Boolean);
-  const scored: Array<{ item: IndicatorSummary; score: number }> = [];
-
-  for (const item of all) {
-    const haystack = `${item.name} ${item.statName} ${item.code} ${item.unit}`
-      .normalize("NFKC")
-      .toLowerCase();
-    const nameLower = item.name.normalize("NFKC").toLowerCase();
-
-    let allMatched = true;
-    let score = 0;
-
-    for (const term of terms) {
-      const expansions = EN_TO_JP_HINTS[term];
-      let termMatched = false;
-
-      if (haystack.includes(term)) {
-        termMatched = true;
-        if (nameLower === term) score += 100;
-        else if (nameLower.startsWith(term)) score += 40;
-        else if (nameLower.includes(term)) score += 20;
-        else score += 8;
-      } else if (expansions) {
-        for (const jp of expansions) {
-          if (haystack.includes(jp)) {
-            termMatched = true;
-            score += nameLower.includes(jp) ? 18 : 6;
-            break;
-          }
-        }
-      }
-
-      if (!termMatched) {
-        allMatched = false;
-        break;
-      }
-    }
-
-    if (!allMatched) continue;
-
-    // Prefer currently active indicators (toDate === "9999") and concise names
-    if (item.toDate === "9999") score += 15;
-    if (item.regionalRanks.includes("3")) score += 4;
-    score -= Math.min(item.name.length, 60) * 0.1;
-
-    scored.push({ item, score });
-  }
-
-  scored.sort((a, b) => b.score - a.score || a.item.code.localeCompare(b.item.code));
+  const ranked = rankIndicators(all, query, limit);
 
   return {
-    totalMatches: scored.length,
+    totalMatches: ranked.totalMatches,
     totalIndicators: all.length,
-    items: scored.slice(0, safeLimit).map((s) => s.item),
+    items: ranked.items,
   };
 }
