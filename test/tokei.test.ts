@@ -392,6 +392,14 @@ describe("time & value formatting", () => {
     expect(formatSeasonal("2")).toBe("季節調整値");
   });
 
+  it("orders half-years by closing month, after quarters and before yearly totals", () => {
+    const periods = ["20262Q00", "2026H100", "20260700", "20264Q00", "20262H00", "2026CY00"];
+    const keys = periods.map(timeSortKey);
+    expect(keys.every((key, i) => i === 0 || key > keys[i - 1]!)).toBe(true);
+    expect(timeSortKey("20261h00")).toBe(timeSortKey("2026H100"));
+    expect(timeSortKey(" 2026h200 ")).toBe(timeSortKey("20262H00"));
+  });
+
   it("sorts time codes chronologically and formats numbers with units", () => {
     expect(timeSortKey("20261000")).toBeGreaterThan(timeSortKey("20260900"));
     expect(timeSortKey("20263Q00")).toBeGreaterThan(timeSortKey("20262Q00"));
