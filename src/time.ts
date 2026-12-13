@@ -41,6 +41,11 @@ export function timeSortKey(timeCode: string): number {
   if (q2) {
     return Number(q2[1]) * 10000 + Number(q2[2]) * 300 + 20;
   }
+  const half = /^(\d{4})(?:([12])H|H([12]))00$/i.exec(code);
+  if (half) {
+    // Sort after the quarter ending in the same month and before the annual total.
+    return Number(half[1]) * 10000 + Number(half[2] ?? half[3]) * 600 + 25;
+  }
   const cy = /^(\d{4})CY00$/i.exec(code);
   if (cy) {
     return Number(cy[1]) * 10000 + 1230;
