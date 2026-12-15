@@ -92,11 +92,11 @@ export function formatValueWithUnit(rawValue: string, unit: string): string {
   if (!trimmed) return "-";
   const num = Number(trimmed);
   let formatted = trimmed;
-  if (!Number.isNaN(num) && /^-?\d+(\.\d+)?$/.test(trimmed)) {
+  if (!Number.isNaN(num) && /^[+-]?\d+(\.\d+)?$/.test(trimmed)) {
     const parts = trimmed.split(".");
     const intPart = parts[0]!;
     const decPart = parts[1];
-    const sign = intPart.startsWith("-") ? "-" : "";
+    const sign = intPart.match(/^[+-]/)?.[0] ?? "";
     const digits = sign ? intPart.slice(1) : intPart;
     const withCommas = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
     formatted = decPart !== undefined ? `${sign}${withCommas}.${decPart}` : `${sign}${withCommas}`;
