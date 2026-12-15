@@ -1023,3 +1023,8 @@ describe("indicator search ranking", () => {
     ]);
   });
 });
+
+it("groups explicitly signed statistic changes without losing precision", () => {
+  expect(formatValueWithUnit("+12345.00", "%")).toBe("+12,345.00%");
+  expect(formatValueWithUnit("+9007199254740993", "人")).toBe("+9,007,199,254,740,993 人");
+});
