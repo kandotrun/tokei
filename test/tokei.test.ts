@@ -1028,3 +1028,9 @@ it("groups explicitly signed statistic changes without losing precision", () => 
   expect(formatValueWithUnit("+12345.00", "%")).toBe("+12,345.00%");
   expect(formatValueWithUnit("+9007199254740993", "人")).toBe("+9,007,199,254,740,993 人");
 });
+
+it("sorts both quarterly code styles at the same quarter end", () => {
+  for (const quarter of [1, 2, 3, 4]) {
+    expect(timeSortKey(`2026q${quarter}00`)).toBe(timeSortKey(`2026${quarter}Q00`));
+  }
+});
