@@ -66,10 +66,11 @@ function normalizeRegionKey(input: string): string {
     .toLowerCase()
     .replace(/[\s_-]+/g, "")
     .replace(/(prefecture|pref|ken|fu|to)$/i, (m, _g, offset, full) => {
-      // Strip English suffix like "hiroshimaken" / "tokyoprefecture", but never strip "kyoto" or "tokyo"
+      // Strip English suffix like "hiroshimaken" / "tokyoprefecture" / "tokyoto", but never strip "kyoto" or "tokyo"
       if (m === "prefecture" || m === "pref") return "";
       if (m === "ken" && offset > 2) return "";
       if (m === "fu" && full !== "gifu" && offset > 2) return "";
+      if (m === "to" && (full === "tokyoto" || full === "toukyouto")) return "";
       return m;
     });
 }
@@ -112,26 +113,41 @@ export function resolveRegion(input?: string | null): RegionInfo | null {
 export function resolveRegions(
   input: string | readonly string[],
 ): { regions: RegionInfo[]; invalid: string[] } {
-  const rawList = Array.isArray(input)
-    ? input.flatMap((s) => String(s).split(/[,、\s]+/))
-    : String(input).split(/[,、\s]+/);
+  const segments = Array.isArray(input)
+    ? input.flatMap((s) => String(s).split(/[,、]+/))
+    : String(input).split(/[,、]+/);
 
   const regions: RegionInfo[] = [];
   const invalid: string[] = [];
   const seen = new Set<string>();
 
-  for (const item of rawList) {
-    const trimmed = item.trim();
-    if (!trimmed) continue;
-    const resolved = resolveRegion(trimmed);
-    if (!resolved) {
-      invalid.push(trimmed);
-      continue;
-    }
+  const pushRegion = (resolved: RegionInfo) => {
     if (!seen.has(resolved.code)) {
       seen.add(resolved.code);
       regions.push(resolved);
     }
+  };
+
+  for (const seg of segments) {
+    const trimmed = seg.trim();
+    if (!trimmed) continue;
+    const direct = resolveRegion(trimmed);
+    if (direct) {
+      pushRegion(direct);
+      continue;
+    }
+    if (/\s+/.test(trimmed)) {
+      const tokens = trimmed.split(/\s+/).filter(Boolean);
+      const tokenResults = tokens.map((tok) => ({ tok, resolved: resolveRegion(tok) }));
+      if (tokenResults.some((r) => r.resolved !== null)) {
+        for (const { tok, resolved } of tokenResults) {
+          if (resolved) pushRegion(resolved);
+          else invalid.push(tok);
+        }
+        continue;
+      }
+    }
+    invalid.push(trimmed);
   }
   return { regions, invalid };
 }
