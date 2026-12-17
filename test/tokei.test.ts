@@ -1034,3 +1034,17 @@ it("sorts both quarterly code styles at the same quarter end", () => {
     expect(timeSortKey(`2026q${quarter}00`)).toBe(timeSortKey(`2026${quarter}Q00`));
   }
 });
+
+it("resolves Tokyo-to and multi-word English region names in resolveRegions", () => {
+  expect(resolveRegion("Tokyo-to")?.code).toBe("13000");
+  expect(resolveRegion("Tokyo To")?.code).toBe("13000");
+  expect(resolveRegion("kumamoto")?.code).toBe("43000");
+
+  const fromCsv = resolveRegions("Tokyo Prefecture, Osaka Prefecture, Hiroshima Ken");
+  expect(fromCsv.invalid).toEqual([]);
+  expect(fromCsv.regions.map((r) => r.code)).toEqual(["13000", "27000", "34000"]);
+
+  const fromArray = resolveRegions(["Tokyo Prefecture", "Kyoto Fu"]);
+  expect(fromArray.invalid).toEqual([]);
+  expect(fromArray.regions.map((r) => r.code)).toEqual(["13000", "26000"]);
+});
