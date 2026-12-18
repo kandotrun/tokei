@@ -249,6 +249,9 @@ export async function handleMcpJsonRpc(
   }
 
   const req = body as JsonRpcRequest;
+  if (req?.id != null && typeof req.id !== "string" && typeof req.id !== "number") {
+    return { status: 400, response: err(null, -32600, "Invalid Request: invalid id") };
+  }
   if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
     return {
       status: 400,
