@@ -114,8 +114,8 @@ export function resolveRegions(
   input: string | readonly string[],
 ): { regions: RegionInfo[]; invalid: string[] } {
   const segments = Array.isArray(input)
-    ? input.flatMap((s) => String(s).split(/[,、]+/))
-    : String(input).split(/[,、]+/);
+    ? input.flatMap((s) => String(s).split(/[,、，]+/))
+    : String(input).split(/[,、，]+/);
 
   const regions: RegionInfo[] = [];
   const invalid: string[] = [];
