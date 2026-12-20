@@ -219,7 +219,8 @@ curl -s "https://tokei.2-38.com/v1/regions"</code></pre>
     <footer>
       <p>出典: このサービスは総務省統計局「<a href="https://dashboard.e-stat.go.jp/" target="_blank" rel="noopener noreferrer">統計ダッシュボード</a>」の API 機能を使用していますが、サービスの内容は国によって保証されたものではありません。</p>
       <p>Source: <a href="https://github.com/kandotrun/tokei" target="_blank" rel="noopener noreferrer">github.com/kandotrun/tokei</a> / <a href="/health">/health</a> / <a href="/skill.md">/skill.md</a></p>
-    </footer>
+        <p>Feedback / 要望・不具合報告: <a href="https://kan.2-38.com/feedback" target="_blank" rel="noopener noreferrer">kan.2-38.com/feedback</a>（AI エージェントは <a href="https://kan.2-38.com/SKILL.md" target="_blank" rel="noopener noreferrer">SKILL.md</a> / <code>https://kan.2-38.com/mcp</code>）</p>
+  </footer>
   </main>
   <script>
     function copyPrompt(btn) {

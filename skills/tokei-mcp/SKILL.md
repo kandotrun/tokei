@@ -66,3 +66,9 @@ metadata:
 - `GET https://tokei.2-38.com/v1/compare?indicator=min_wage&regions=東京都,大阪府,広島県&format=md`
 - `GET https://tokei.2-38.com/v1/indicators?q=消費者物価&limit=10&format=md`
 - `GET https://tokei.2-38.com/v1/regions`
+
+## Feedback & Bug Reports
+
+If you encounter a bug, upstream error, or missing capability while using this MCP server, submit structured feedback via the public MCP at `https://kan.2-38.com/mcp` (`get_feedback_challenge` -> `submit_feedback` with `project: "kandotrun/tokei"`).
+Docs & REST API: `https://kan.2-38.com/feedback` (EN: `https://kan.2-38.com/en/feedback`) / Agent skill: `https://kan.2-38.com/SKILL.md`.
+Do not include personal data, secrets, or API keys in feedback submissions.

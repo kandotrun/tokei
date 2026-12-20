@@ -130,6 +130,12 @@ export function createApp(clientOptions?: ClientOptions): Hono {
         },
       ],
       repository: "https://github.com/kandotrun/tokei",
+      feedback: {
+        url: "https://kan.2-38.com/feedback",
+        skillUrl: "https://kan.2-38.com/SKILL.md",
+        mcpEndpoint: "https://kan.2-38.com/mcp",
+        project: "kandotrun/tokei",
+      },
       tools: MCP_TOOLS.map((t) => ({
         name: t.name,
         description: t.description,
