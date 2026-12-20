@@ -729,9 +729,14 @@ export async function fetchAllIndicators(
     try {
       const hit = await cache.match(compactCacheReq);
       if (hit) {
-        const data = (await hit.json()) as IndicatorSummary[];
-        inMemoryIndicators = { data, expiresAt: now + META_CACHE_TTL * 1000 };
-        return data;
+        const data = (await hit.json()) as unknown;
+        if (Array.isArray(data) && data.length > 0) {
+          inMemoryIndicators = {
+            data: data as IndicatorSummary[],
+            expiresAt: now + META_CACHE_TTL * 1000,
+          };
+          return data as IndicatorSummary[];
+        }
       }
     } catch {
       // Ignore cache miss/error
@@ -748,7 +753,23 @@ export async function fetchAllIndicators(
   if (!res.ok) {
     throw new Error(`Upstream MIC indicator metadata returned HTTP ${res.status}`);
   }
-  const raw = (await res.json()) as RawIndicatorInfoResponse;
+  const text = await res.text();
+  let raw: RawIndicatorInfoResponse;
+  try {
+    raw = JSON.parse(text) as RawIndicatorInfoResponse;
+  } catch {
+    throw new Error("Upstream MIC indicator metadata returned non-JSON response");
+  }
+  const result = raw.GET_META_INDICATOR_INF?.RESULT;
+  const status = result?.status !== undefined ? String(result.status).trim() : "";
+  if (status !== "0") {
+    const detail = result?.errorMsg?.trim();
+    throw new Error(
+      detail
+        ? `Upstream MIC indicator metadata error (${status || "unknown"}): ${detail}`
+        : `Upstream MIC indicator metadata returned status ${status || "unknown"}`,
+    );
+  }
   const classObjs = toArray(raw.GET_META_INDICATOR_INF?.METADATA_INF?.CLASS_INF?.CLASS_OBJ);
 
   const compact: IndicatorSummary[] = [];
@@ -776,6 +797,10 @@ export async function fetchAllIndicators(
       regionalRanks,
       toDate,
     });
+  }
+
+  if (compact.length === 0) {
+    throw new Error("Upstream MIC indicator metadata returned no indicators");
   }
 
   if (useCache) {
