@@ -72,6 +72,13 @@ describe("getData upstream RESULT.status validation and Edge cache poisoning gua
     // Must not waste a second fallback request to national 00000 on an upstream error.
     expect(calls).toBe(1);
 
+    // Non-string errorMsg must preserve the upstream status error instead of throwing a TypeError.
+    const numericErrFetch: typeof fetch = async () =>
+      jsonResp({ GET_STATS: { RESULT: { status: "100", errorMsg: 123 } } });
+    await expect(
+      fetchStatSeries({ indicator: "population", region: hiroshima }, { fetchImpl: numericErrFetch, useCache: false }),
+    ).rejects.toThrow(/Upstream MIC API returned status 100/);
+
     const { regions } = resolveRegions("東京都,大阪府");
     await expect(
       fetchCompareRegions({ indicator: "min_wage", regions }, { fetchImpl, useCache: false }),

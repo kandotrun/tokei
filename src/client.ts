@@ -179,7 +179,8 @@ function assertValidGetDataResponse(raw: unknown): asserts raw is RawGetDataResp
     throw new Error("Upstream MIC API returned invalid JSON structure");
   }
   const result = (raw as RawGetDataResponse).GET_STATS?.RESULT;
-  const status = result?.status !== undefined ? String(result.status).trim() : "";
+  const status =
+    result?.status !== undefined && result?.status !== null ? String(result.status).trim() : "";
   if (status === "0") {
     const sd = (raw as RawGetDataResponse).GET_STATS?.STATISTICAL_DATA;
     if (!sd || typeof sd !== "object" || Array.isArray(sd)) {
@@ -190,7 +191,7 @@ function assertValidGetDataResponse(raw: unknown): asserts raw is RawGetDataResp
   if (status === "1") {
     return;
   }
-  const detail = result?.errorMsg?.trim();
+  const detail = typeof result?.errorMsg === "string" ? result.errorMsg.trim() : "";
   throw new Error(
     detail
       ? `Upstream MIC API error (${status || "unknown"}): ${detail}`
