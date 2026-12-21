@@ -174,10 +174,36 @@ export function resetClientCache(): void {
   inMemoryIndicators = null;
 }
 
+function assertValidGetDataResponse(raw: unknown): asserts raw is RawGetDataResponse {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Upstream MIC API returned invalid JSON structure");
+  }
+  const result = (raw as RawGetDataResponse).GET_STATS?.RESULT;
+  const status =
+    result?.status !== undefined && result?.status !== null ? String(result.status).trim() : "";
+  if (status === "0") {
+    const sd = (raw as RawGetDataResponse).GET_STATS?.STATISTICAL_DATA;
+    if (!sd || typeof sd !== "object" || Array.isArray(sd)) {
+      throw new Error("Upstream MIC API returned status 0 without STATISTICAL_DATA");
+    }
+    return;
+  }
+  if (status === "1") {
+    return;
+  }
+  const detail = typeof result?.errorMsg === "string" ? result.errorMsg.trim() : "";
+  throw new Error(
+    detail
+      ? `Upstream MIC API error (${status || "unknown"}): ${detail}`
+      : `Upstream MIC API returned status ${status || "unknown"}`,
+  );
+}
+
 async function fetchJsonWithCache<T>(
   url: string,
   ttlSeconds: number,
   options?: ClientOptions,
+  validate?: (data: unknown) => void,
 ): Promise<T> {
   const useCache = options?.useCache !== false;
   const fetchFn = options?.fetchImpl ?? globalThis.fetch;
@@ -188,10 +214,14 @@ async function fetchJsonWithCache<T>(
     try {
       const hit = await cache.match(cacheReq);
       if (hit) {
-        return (await hit.json()) as T;
+        const cached = (await hit.json()) as T;
+        if (validate) {
+          validate(cached);
+        }
+        return cached;
       }
     } catch {
-      // Ignore edge cache read failures
+      // Ignore edge cache read or validation failures and re-fetch from upstream
     }
   }
 
@@ -212,6 +242,10 @@ async function fetchJsonWithCache<T>(
     parsed = JSON.parse(text) as T;
   } catch {
     throw new Error("Upstream MIC API returned non-JSON response");
+  }
+
+  if (validate) {
+    validate(parsed);
   }
 
   if (cache && cacheReq) {
@@ -479,6 +513,7 @@ export async function fetchStatSeries(
     buildUrl(params.region.code),
     DATA_CACHE_TTL,
     options,
+    assertValidGetDataResponse,
   );
   let parsed = parseObservations(raw, resolved.preset);
   let effectiveRegion = params.region;
@@ -489,6 +524,7 @@ export async function fetchStatSeries(
       buildUrl(NATIONAL_REGION.code),
       DATA_CACHE_TTL,
       options,
+      assertValidGetDataResponse,
     );
     const nationalParsed = parseObservations(nationalRaw, resolved.preset);
     if (nationalParsed.observations.length > 0) {
@@ -546,7 +582,12 @@ export async function fetchCompareRegions(
   const regionCodes = params.regions.map((r) => r.code).join(",");
   const url = `${UPSTREAM_BASE}/getData?Lang=JP&IndicatorCode=${encodeURIComponent(resolved.code)}&RegionCode=${encodeURIComponent(regionCodes)}&MetaGetFlg=Y`;
 
-  const raw = await fetchJsonWithCache<RawGetDataResponse>(url, DATA_CACHE_TTL, options);
+  const raw = await fetchJsonWithCache<RawGetDataResponse>(
+    url,
+    DATA_CACHE_TTL,
+    options,
+    assertValidGetDataResponse,
+  );
   const parsed = parseObservations(raw, resolved.preset);
 
   // Group observations by regionCode
