@@ -237,6 +237,14 @@ async function handleToolCall(
   }
 }
 
+function isClientJsonRpcResponse(msg: Record<string, unknown>): boolean {
+  if (msg.jsonrpc !== "2.0" || msg.method !== undefined) return false;
+  if (typeof msg.id !== "string" && typeof msg.id !== "number") return false;
+  const hasResult = "result" in msg;
+  const hasError = "error" in msg;
+  return hasResult !== hasError;
+}
+
 async function handleSingleMcpMessage(
   body: unknown,
   options?: ClientOptions,
@@ -251,6 +259,11 @@ async function handleSingleMcpMessage(
   const req = body as JsonRpcRequest;
   if (req?.id != null && typeof req.id !== "string" && typeof req.id !== "number") {
     return { status: 400, response: err(null, -32600, "Invalid Request: invalid id") };
+  }
+  // Streamable HTTP: a client may POST JSON-RPC *responses* (e.g. to server-initiated
+  // requests such as ping). The spec requires 202 Accepted with no body for those.
+  if (isClientJsonRpcResponse(body as Record<string, unknown>)) {
+    return { status: 202 };
   }
   if (req.jsonrpc !== "2.0" || typeof req.method !== "string" || req.method.length === 0) {
     return {
