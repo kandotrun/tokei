@@ -237,7 +237,7 @@ async function handleToolCall(
   }
 }
 
-export async function handleMcpJsonRpc(
+async function handleSingleMcpMessage(
   body: unknown,
   options?: ClientOptions,
 ): Promise<{ status: number; response?: JsonRpcResponse }> {
@@ -252,7 +252,7 @@ export async function handleMcpJsonRpc(
   if (req?.id != null && typeof req.id !== "string" && typeof req.id !== "number") {
     return { status: 400, response: err(null, -32600, "Invalid Request: invalid id") };
   }
-  if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
+  if (req.jsonrpc !== "2.0" || typeof req.method !== "string" || req.method.length === 0) {
     return {
       status: 400,
       response: err(req.id ?? null, -32600, "Invalid Request"),
@@ -426,4 +426,32 @@ export async function handleMcpJsonRpc(
         response: err(id, -32601, `Method not found: ${req.method}`),
       };
   }
+}
+
+export async function handleMcpJsonRpc(
+  body: unknown,
+  options?: ClientOptions,
+): Promise<{ status: number; response?: JsonRpcResponse | JsonRpcResponse[] }> {
+  if (Array.isArray(body)) {
+    if (body.length === 0) {
+      return {
+        status: 400,
+        response: err(null, -32600, "Invalid Request: empty batch array"),
+      };
+    }
+
+    const responses: JsonRpcResponse[] = [];
+    for (const item of body) {
+      const outcome = await handleSingleMcpMessage(item, options);
+      if (outcome.response !== undefined) {
+        responses.push(outcome.response);
+      }
+    }
+    if (responses.length === 0) {
+      return { status: 202 };
+    }
+    return { status: 200, response: responses };
+  }
+
+  return handleSingleMcpMessage(body, options);
 }
